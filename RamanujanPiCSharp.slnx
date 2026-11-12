@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="RamanujanPiCSharp.csproj" />
+  <Project Path="tests/RamanujanPiCSharp.Tests/RamanujanPiCSharp.Tests.csproj" />
+</Solution>

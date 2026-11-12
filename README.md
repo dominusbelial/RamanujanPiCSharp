@@ -2,19 +2,19 @@
 
 A C# console application that computes π (pi) to arbitrary precision using the **Chudnovsky algorithm** — a fast-converging series derived from Ramanujan-type formulas for π.
 
-All arithmetic is performed with a custom `BigFloat` type built on top of `System.Numerics.BigInteger`, so precision is limited only by available memory and time, not by native floating-point types.
+All arithmetic is performed with a custom `BigFloat` type built on top of `System.Numerics.BigInteger`, so precision is limited only by available memory and time, up to an enforced maximum of 10,000,000 decimals.
 
 ## How it works
 
-- **`BigFloat`** — a fixed-point decimal number represented as `scaledValue * 10^(-scale)`, supporting addition, subtraction, multiplication, and division at arbitrary precision.
-- **`PiCalculator.Sqrt`** — computes square roots via Newton's method, seeded from a `double` approximation and refined with `O(log precision)` iterations.
+- **`BigFloat`** — a fixed-point decimal number represented as `scaledValue * 10^(-scale)`, supporting addition, subtraction, multiplication, and division at arbitrary precision. Integer division truncates toward zero; `DivideRounded` rounds once, half away from zero.
+- **`PiCalculator.Sqrt`** — computes square roots with integer Newton iteration entirely in `BigInteger` fixed point: no `double`/`long` seed (so tiny and huge inputs are exact), a convergence test instead of a fixed iteration count, and a working precision that doubles each round.
 - **`PiCalculator.CalculatePi`** — implements the Chudnovsky series:
 
   ```
   1/π = 12 * Σ [ (-1)^k * (6k)! * (545140134k + 13591409) ] / [ (3k)! * (k!)^3 * 640320^(3k+3/2) ]
   ```
 
-  Each additional term roughly adds **14 correct decimal digits** of precision, so relatively few terms are needed even for very high precision.
+  The terms are summed with binary splitting in exact integer arithmetic and divided once at the end; the top levels of the recursion run in parallel and the result is deterministic. Each term adds roughly **14.18 correct decimal digits**, and the term count is derived from the requested precision rather than trusted blindly.
 
 ## Requirements
 
@@ -31,7 +31,7 @@ dotnet build
 Run directly with `dotnet run`, passing arguments after `--`:
 
 ```bash
-dotnet run -- [terms] [-p|--precision <digits>] [-o|--output <file>]
+dotnet run -- [terms] [-p|--precision <digits>] [-o|--output <file>] [--help]
 ```
 
 Or build a release binary and run it directly:
@@ -45,13 +45,16 @@ dotnet build -c Release
 
 | Argument | Description | Default |
 |---|---|---|
-| `terms` (positional) | Number of Chudnovsky series terms to sum. More terms = more accurate, but slower. | `100` |
-| `-p`, `--precision <digits>` | Number of decimal digits to output. | `100` |
-| `-o`, `--output <file>` | Write the result to a file instead of printing to the terminal. | *(none — prints to stdout)* |
+| `terms` (positional) | Requested number of Chudnovsky series terms. The actual count is derived from the precision: fewer terms are raised (with a warning on stderr) and excess terms are trimmed. | `100` |
+| `-p`, `--precision <digits>` | Number of decimals to print, correctly rounded. Allowed range: 1 to 10,000,000. | `100` |
+| `-o`, `--output <file>` | Write the result to a file instead of printing to the terminal. The path is validated before the computation starts. | *(none — prints to stdout)* |
+| `-h`, `--help` | Print usage and exit. | |
+
+Unknown options, malformed numbers, a missing option value, or a non-positive term count are usage errors.
 
 ### Examples
 
-Compute π with the defaults (100 terms, 100 digits of precision):
+Compute π with the defaults (100 requested terms, 100 decimals of precision):
 
 ```bash
 dotnet run
@@ -69,16 +72,42 @@ Compute π and write the result to a file:
 dotnet run -- 100 -p 1000 -o pi.txt
 ```
 
-> **Note:** each Chudnovsky term contributes ~14 digits of precision. To reliably get `N` digits of precision, use at least `N / 14 + 1` terms.
+Show the usage text:
+
+```bash
+dotnet run -- --help
+```
+
+> **Note:** each Chudnovsky term contributes ~14.18 digits of precision. The program enforces this: it derives the number of terms from `-p`, raises a term count that is too small (printing the numbers on stderr) and trims pointless excess terms. The printed digits are therefore always fully correct.
+
+## Rounding
+
+The requested digits of π are correctly rounded, not truncated: the computation carries 30 guard digits and rounds exactly once at the end, **half away from zero** (so `-p 50` prints `…39937511`, where the 51st decimal is 5). This matches `ROUND_HALF_UP` on a positive value, such as Python's `decimal` default quantisation.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. |
+| `1` | Runtime or I/O error (including an unusable output path). |
+| `2` | Usage error: unknown option, malformed number, invalid precision or term count, missing option value, or `-o` followed by another option. |
+
+## Tests
+
+```bash
+dotnet test RamanujanPiCSharp.slnx
+```
+
+The xUnit project `tests/RamanujanPiCSharp.Tests` covers golden π digits (including the correctly rounded last digit), term auto-raising/trimming, `Sqrt` on tiny and huge inputs, `Divide` rounding and sign cases, and CLI parsing/exit codes.
 
 ## Example output
 
 ```
 --- Ramanujan-Chudnovsky Pi Engine ---
-Target iterations: 100
-Requested precision: 100 digits
+Terms: 11
+Requested precision: 100 decimals
 Calculating...
 
 Result:
-3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679
+3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170680
 ```

@@ -7,4 +7,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The test project lives under tests/ and has its own sources; scratch probes are not shipped. -->
+    <Compile Remove="tests/**" />
+    <Compile Remove=".scratch/**" />
+  </ItemGroup>
+
 </Project>
