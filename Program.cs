@@ -20,14 +20,36 @@ class BigFloat
     public BigInteger ScaledValue => scaledValue;
     public int Scale => scale;
 
+    private static readonly Dictionary<int, BigInteger> pow10Cache = new();
+    private static readonly object pow10Lock = new object();
+
     /// <summary>
-    /// Returns 10^n as a BigInteger
+    /// Returns 10^n as a BigInteger (cached)
     /// </summary>
     public static BigInteger Pow10(int n)
     {
         if (n < 0)
             throw new ArgumentException("Pow10 does not support negative exponents");
-        return BigInteger.Pow(10, n);
+        lock (pow10Lock)
+        {
+            if (pow10Cache.TryGetValue(n, out BigInteger cached))
+                return cached;
+            BigInteger val;
+            if (n == 0)
+            {
+                val = BigInteger.One;
+            }
+            else if (pow10Cache.TryGetValue(n - 1, out BigInteger prev))
+            {
+                val = prev * 10;
+            }
+            else
+            {
+                val = BigInteger.Pow(10, n);
+            }
+            pow10Cache[n] = val;
+            return val;
+        }
     }
 
     /// <summary>
@@ -44,6 +66,8 @@ class BigFloat
     /// </summary>
     public static BigFloat Divide(BigFloat dividend, BigFloat divisor, int precision)
     {
+        if (divisor.ScaledValue == BigInteger.Zero)
+            throw new DivideByZeroException("Divisor is zero");
         // We want: result = dividend / divisor with scale = precision
         // dividend = d_s * 10^(-d_sc)
         // divisor = dv_s * 10^(-dv_sc)
@@ -59,12 +83,14 @@ class BigFloat
         
         if (exponent >= 0)
         {
-            scaledDividend = dividend.scaledValue * Pow10(exponent);
+            scaledDividend = dividend.ScaledValue * Pow10(exponent);
         }
         else
         {
-            // exponent is negative, so we divide the scaledValue by 10^(-exponent)
-            scaledDividend = dividend.scaledValue / Pow10(-exponent);
+            // exponent is negative, so we divide the scaledValue by 10^(-exponent).
+            // This is exact integer (truncating) division — the result is the
+            // quotient of scaledDividend / divisor with the requested scale.
+            scaledDividend = dividend.ScaledValue / Pow10(-exponent);
         }
         
         BigInteger quotient = scaledDividend / divisor.scaledValue;
@@ -174,7 +200,7 @@ class BigFloat
     public string ToString(int decimalPrecision)
     {
         if (scaledValue == BigInteger.Zero)
-            return "0.0";
+            return "0." + new string('0', Math.Max(0, decimalPrecision));
 
         bool isNegative = scaledValue < BigInteger.Zero;
         BigInteger absValue = isNegative ? -scaledValue : scaledValue;
@@ -363,11 +389,12 @@ class PiCalculator
 
 class Program
 {
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
         int terms = 100;
         int precision = 100;
         string? outputFile = null;
+        bool parseError = false;
 
         // Parse command line arguments
         for (int i = 0; i < args.Length; i++)
@@ -378,23 +405,53 @@ class Program
                 {
                     outputFile = args[++i];
                 }
+                else
+                {
+                    Console.Error.WriteLine("Error: -o/--output requires a file path argument.");
+                    parseError = true;
+                    break;
+                }
             }
             else if (args[i] == "-p" || args[i] == "--precision")
             {
-                if (i + 1 < args.Length && int.TryParse(args[++i], out int p))
+                if (i + 1 >= args.Length)
                 {
-                    precision = p;
+                    Console.Error.WriteLine("Error: -p/--precision requires a digits argument.");
+                    parseError = true;
+                    break;
                 }
+                string pArg = args[++i];
+                if (!int.TryParse(pArg, out int p) || p < 1)
+                {
+                    Console.Error.WriteLine($"Error: invalid or non-positive precision '{pArg}'.");
+                    parseError = true;
+                    break;
+                }
+                precision = p;
             }
             else if (args[i].StartsWith("-"))
             {
-                continue; // Skip other flags
+                // Unknown flag — warn but tolerate
+                Console.Error.WriteLine($"Warning: unknown option '{args[i]}' (ignored).");
             }
             else if (int.TryParse(args[i], out int t))
             {
+                if (t < 1)
+                {
+                    Console.Error.WriteLine("Error: terms must be >= 1.");
+                    parseError = true;
+                    break;
+                }
                 terms = t;
             }
+            else
+            {
+                Console.Error.WriteLine($"Warning: unrecognized argument '{args[i]}' (ignored).");
+            }
         }
+
+        if (parseError)
+            return 2;
 
         Console.WriteLine("--- Ramanujan-Chudnovsky Pi Engine ---");
         Console.WriteLine($"Target iterations: {terms}");
@@ -418,11 +475,12 @@ class Program
                 Console.WriteLine("\nResult:");
                 Console.WriteLine(resultStr);
             }
+            return 0;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"\nAn error occurred: {ex.Message}");
-            Console.WriteLine(ex.StackTrace);
+            Console.Error.WriteLine($"\nAn error occurred: {ex.Message}");
+            return 1;
         }
     }
 }
