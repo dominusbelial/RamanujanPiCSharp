@@ -61,4 +61,24 @@ public class BigFloatTests
         Assert.Equal(BigInteger.Pow(10, 5000), BigFloat.Pow10(5000));
         Assert.Throws<ArgumentOutOfRangeException>(() => BigFloat.Pow10(-1));
     }
+
+    /// <summary>Long numbers go through the halving; every length around its borders must read as BigInteger writes it.</summary>
+    [Fact]
+    public void LongNumbersReadLikeBigInteger()
+    {
+        var random = new Random(2);
+        foreach (int length in new[] { 1, 1023, 1024, 1025, 1026, 2047, 2048, 2049, 3072, 4095, 4096, 4097, 5000, 9999 })
+        {
+            var bounds = new[] { BigInteger.Pow(10, length) - 1, BigInteger.Pow(10, length - 1) };
+            var bytes = new byte[(int)(length / 2.41)];
+            random.NextBytes(bytes);
+            foreach (var value in bounds.Append(new BigInteger(bytes, isUnsigned: true)))
+            {
+                string expected = value.ToString();
+                Assert.Equal(expected, new BigFloat(value).ToString());
+                Assert.Equal((-value).ToString(), new BigFloat(-value).ToString());
+                Assert.Equal("0." + expected.PadLeft(length + 5, '0'), new BigFloat(value, length + 5).ToString());
+            }
+        }
+    }
 }

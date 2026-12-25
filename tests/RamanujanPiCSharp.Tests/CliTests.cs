@@ -126,4 +126,54 @@ public class CliTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void NoWarningAboutATermCountNobodyGave()
+    {
+        var result = Run("-p", "5000");
+
+        Assert.Equal(Cli.ExitOk, result.Code);
+        Assert.Equal("", result.Stderr);
+    }
+
+    [Fact]
+    public void ALongerOldFileIsReplacedCompletely()
+    {
+        string folder = Directory.CreateTempSubdirectory("pi-").FullName, path = Path.Combine(folder, "pi.txt");
+        try
+        {
+            File.WriteAllText(path, new string('x', 5000));
+            string target = path;
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                target = Path.Combine(folder, "link.txt");
+                File.CreateSymbolicLink(target, path);
+            }
+
+            Assert.Equal(Cli.ExitOk, Run("-p", "50", "-o", target).Code);
+
+            Assert.Equal(Golden.Pi50 + Environment.NewLine, File.ReadAllText(path));
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+                Assert.Equal(path, new FileInfo(target).LinkTarget);
+                Assert.Equal(2, Directory.GetFiles(folder).Length);   // no temporary file left
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void ADeviceIsWrittenDirectly()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        Assert.Equal(Cli.ExitOk, Run("-p", "50", "-o", "/dev/null").Code);
+        Assert.Equal(Cli.ExitRuntimeError, Run("-p", "50", "-o", Path.GetTempPath()).Code);   // a folder
+    }
 }

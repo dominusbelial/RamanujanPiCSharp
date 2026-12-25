@@ -2,11 +2,11 @@
 
 A C# console application that computes π (pi) to arbitrary precision using the **Chudnovsky algorithm** — a fast-converging series derived from Ramanujan-type formulas for π.
 
-All arithmetic is performed with a custom `BigFloat` type built on top of `System.Numerics.BigInteger`, so precision is limited only by available memory and time, up to an enforced maximum of 10,000,000 decimals.
+The series is summed in exact integers (`System.Numerics.BigInteger`); a small `BigFloat` type holds the fixed-point result, so precision is limited only by available memory and time, up to an enforced maximum of 10,000,000 decimals.
 
 ## How it works
 
-- **`BigFloat`** — a fixed-point decimal number represented as `scaledValue * 10^(-scale)`, supporting addition, subtraction, multiplication, and division at arbitrary precision. Integer division truncates toward zero; `DivideRounded` rounds once, half away from zero.
+- **`BigFloat`** — a fixed-point decimal number represented as `scaledValue * 10^(-scale)`, supporting addition, subtraction, multiplication, and division at arbitrary precision. Integer division truncates toward zero; `DivideRounded` rounds once, half away from zero. The program itself needs only the result and its conversion to text (split in halves, because the built-in one takes quadratic time); the arithmetic and `Sqrt` are there for use as a library.
 - **`PiCalculator.Sqrt`** — computes square roots with integer Newton iteration entirely in `BigInteger` fixed point: no `double`/`long` seed (so tiny and huge inputs are exact), a convergence test instead of a fixed iteration count, and a working precision that doubles each round.
 - **`PiCalculator.CalculatePi`** — implements the Chudnovsky series:
 
@@ -45,9 +45,9 @@ dotnet build -c Release
 
 | Argument | Description | Default |
 |---|---|---|
-| `terms` (positional) | Requested number of Chudnovsky series terms. The actual count is derived from the precision: fewer terms are raised (with a warning on stderr) and excess terms are trimmed. | `100` |
+| `terms` (positional) | Requested number of Chudnovsky series terms. The actual count is derived from the precision: a count you give that is too small is raised (with a warning on stderr) and excess terms are trimmed. | `100` |
 | `-p`, `--precision <digits>` | Number of decimals to print, correctly rounded. Allowed range: 1 to 10,000,000. | `100` |
-| `-o`, `--output <file>` | Write the result to a file instead of printing to the terminal. The path is validated before the computation starts. | *(none — prints to stdout)* |
+| `-o`, `--output <file>` | Write the result to a file instead of printing to the terminal. The path is validated before the computation starts. An existing file is replaced only once the new one is complete. | *(none — prints to stdout)* |
 | `-h`, `--help` | Print usage and exit. | |
 
 Unknown options, malformed numbers, a missing option value, or a non-positive term count are usage errors.
@@ -82,7 +82,7 @@ dotnet run -- --help
 
 ## Rounding
 
-The requested digits of π are correctly rounded, not truncated: the computation carries 30 guard digits and rounds exactly once at the end, **half away from zero** (so `-p 50` prints `…39937511`, where the 51st decimal is 5). This matches `ROUND_HALF_UP` on a positive value, such as Python's `decimal` default quantisation.
+The requested digits of π are correctly rounded, not truncated: the computation carries 30 guard digits and rounds exactly once at the end, **half away from zero** (so `-p 50` prints `…39937511`, where the 51st decimal is 5). This matches `ROUND_HALF_UP` in Python's `decimal` (whose default is `ROUND_HALF_EVEN`).
 
 ## Exit codes
 
@@ -98,7 +98,7 @@ The requested digits of π are correctly rounded, not truncated: the computation
 dotnet test RamanujanPiCSharp.slnx
 ```
 
-The xUnit project `tests/RamanujanPiCSharp.Tests` covers golden π digits (including the correctly rounded last digit), term auto-raising/trimming, `Sqrt` on tiny and huge inputs, `Divide` rounding and sign cases, and CLI parsing/exit codes.
+The xUnit project `tests/RamanujanPiCSharp.Tests` covers golden π digits (including the correctly rounded last digit), the parallel splitting at 20,000 decimals, term auto-raising/trimming, long numbers as text, `Sqrt` on tiny, huge and long inputs, `Divide` rounding and sign cases, CLI parsing/exit codes and how the output file is replaced.
 
 ## Example output
 

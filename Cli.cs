@@ -117,14 +117,13 @@ public static class Cli
 
         TermPlan plan = PiCalculator.PlanTerms(terms, precision);
 
-        // Open the output file before the expensive computation (R6), and keep the handle
-        // so the path is known to be writable. The file is only truncated on success.
-        FileStream? output = null;
+        // Open the output before the expensive computation, so that a bad path fails at once (R6).
+        OutputFile? output = null;
         if (outputPath != null)
         {
             try
             {
-                output = new FileStream(outputPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+                output = OutputFile.Open(outputPath);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -138,7 +137,7 @@ public static class Cli
             stdout.WriteLine("--- Ramanujan-Chudnovsky Pi Engine ---");
             stdout.WriteLine($"Terms: {plan.Used}");
             stdout.WriteLine($"Requested precision: {precision} decimals");
-            if (plan.Raised)
+            if (termsGiven && plan.Raised)
             {
                 stderr.WriteLine(
                     $"Warning: {plan.Requested} terms yield only about {plan.RequestedDigits:F1} correct digits; " +
@@ -151,11 +150,8 @@ public static class Cli
 
             if (output != null)
             {
-                output.SetLength(0);
-                using (var writer = new StreamWriter(output))
-                    writer.Write(result + Environment.NewLine);
+                output.Save(result + Environment.NewLine);
                 stdout.WriteLine($"\nSuccess! Result written to: {outputPath}");
-                output = null; // disposed by the StreamWriter
             }
             else
             {

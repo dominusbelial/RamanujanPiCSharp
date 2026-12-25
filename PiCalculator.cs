@@ -125,9 +125,13 @@ public static class PiCalculator
         if (value.IsZero)
             return new BigFloat(BigInteger.Zero, precision);
 
-        // A result below 10^-precision is not representable at this scale.
+        // More decimals in the input than the result can depend on: floor(√y) = floor(√floor(y)).
+        // What remains is 0 only when the root is below 10^-precision.
         if (2L * precision < value.Scale)
-            return new BigFloat(BigInteger.Zero, precision);
+        {
+            BigInteger y = value.ScaledValue / BigFloat.Pow10(value.Scale - 2 * precision);
+            return new BigFloat(y.IsZero ? y : IntegerSqrtFromAbove(y, null), precision);
+        }
 
         BigInteger scaled = IntegerSqrtScaled(value.ScaledValue, value.Scale, precision);
         return new BigFloat(scaled, precision);

@@ -156,20 +156,10 @@ public sealed class BigFloat
     public override string ToString()
     {
         if (Scale <= 0)
-            return (ScaledValue * Pow10(-Scale)).ToString();
+            return (Sign < 0 ? "-" : "") + Digits(BigInteger.Abs(ScaledValue) * Pow10(-Scale), 1);
 
-        BigInteger magnitude = BigInteger.Abs(ScaledValue);
-        BigInteger divisor = Pow10(Scale);
-        BigInteger integerPart = BigInteger.Divide(magnitude, divisor);
-        BigInteger fractionalPart = BigInteger.Remainder(magnitude, divisor);
-
-        var sb = new StringBuilder();
-        if (Sign < 0)
-            sb.Append('-');
-        sb.Append(integerPart.ToString());
-        sb.Append('.');
-        sb.Append(fractionalPart.ToString().PadLeft(Scale, '0'));
-        return sb.ToString();
+        string digits = Digits(BigInteger.Abs(ScaledValue), Scale + 1);
+        return string.Concat(Sign < 0 ? "-" : "", digits.AsSpan(0, digits.Length - Scale), ".", digits.AsSpan(digits.Length - Scale));
     }
 
     /// <summary>
@@ -181,40 +171,65 @@ public sealed class BigFloat
     {
         ArgumentOutOfRangeException.ThrowIfNegative(decimalPrecision);
 
+        int scale = Math.Max(Scale, 0);
+        string digits = Digits(BigInteger.Abs(ScaledValue) * Pow10(scale - Scale), scale + 1);
+        ReadOnlySpan<char> integer = digits.AsSpan(0, digits.Length - scale);
+        ReadOnlySpan<char> fraction = digits.AsSpan(digits.Length - scale);
+
         if (decimalPrecision == 0)
-        {
-            if (Scale <= 0)
-                return (ScaledValue * Pow10(-Scale)).ToString();
+            return Sign < 0 && !integer.SequenceEqual("0") ? string.Concat("-", integer) : integer.ToString();
 
-            BigInteger truncated = BigInteger.Divide(BigInteger.Abs(ScaledValue), Pow10(Scale));
-            return Sign < 0 && !truncated.IsZero ? "-" + truncated : truncated.ToString();
-        }
-
-        if (Scale <= 0)
-        {
-            BigInteger integer = ScaledValue * Pow10(-Scale);
-            return integer.ToString() + "." + new string('0', decimalPrecision);
-        }
-
-        BigInteger magnitude = BigInteger.Abs(ScaledValue);
-        BigInteger divisor = Pow10(Scale);
-        BigInteger integerPart = BigInteger.Divide(magnitude, divisor);
-        BigInteger fractionalPart = BigInteger.Remainder(magnitude, divisor);
-        string fraction = fractionalPart.ToString().PadLeft(Scale, '0');
-
-        var sb = new StringBuilder();
+        var sb = new StringBuilder(integer.Length + decimalPrecision + 2);
         if (Sign < 0)
             sb.Append('-');
-        sb.Append(integerPart.ToString());
-        sb.Append('.');
-        if (fraction.Length >= decimalPrecision)
-            sb.Append(fraction, 0, decimalPrecision);
-        else
-        {
-            sb.Append(fraction);
-            sb.Append('0', decimalPrecision - fraction.Length);
-        }
+        sb.Append(integer).Append('.').Append(fraction[..Math.Min(fraction.Length, decimalPrecision)]);
+        return sb.Append('0', Math.Max(0, decimalPrecision - fraction.Length)).ToString();
+    }
 
-        return sb.ToString();
+    // BigInteger.ToString() is fast up to about this many digits; its time grows with the square of the length.
+    private const int DigitBlock = 1024;
+
+    /// <summary>
+    /// The decimal digits of a non-negative number, padded with zeros to at least <paramref name="minDigits"/>.
+    /// Long numbers are split in half by a power of ten until the pieces are short: a million digits take
+    /// under a second instead of about twenty.
+    /// </summary>
+    internal static string Digits(BigInteger value, int minDigits)
+    {
+        // An upper bound for the number of digits: log10(2) = 0.30102999566...
+        int width = Math.Max(minDigits, checked((int)(value.GetBitLength() * 0.3010299957) + 1));
+        if (width <= DigitBlock)
+            return value.ToString().PadLeft(minDigits, '0');
+
+        // powers[i] = 10^(DigitBlock * 2^i); the last one splits the whole number.
+        var powers = new List<BigInteger> { Pow10(DigitBlock) };
+        while ((long)DigitBlock << powers.Count < width)
+            powers.Add(powers[^1] * powers[^1]);
+
+        var buffer = new char[width];
+        Write(value, buffer, powers.Count - 1);
+
+        int start = 0;
+        while (start < width - minDigits && buffer[start] == '0')
+            start++;
+        return new string(buffer, start, width - start);
+
+        void Write(BigInteger part, Span<char> target, int level)
+        {
+            while (level >= 0 && DigitBlock << level >= target.Length)
+                level--;   // the piece at the front may be short
+            if (level < 0)
+            {
+                string text = part.ToString();
+                target[..(target.Length - text.Length)].Fill('0');
+                text.CopyTo(target[(target.Length - text.Length)..]);
+                return;
+            }
+
+            BigInteger high = BigInteger.DivRem(part, powers[level], out BigInteger low);
+            int split = target.Length - (DigitBlock << level);
+            Write(high, target[..split], level - 1);
+            Write(low, target[split..], level - 1);
+        }
     }
 }

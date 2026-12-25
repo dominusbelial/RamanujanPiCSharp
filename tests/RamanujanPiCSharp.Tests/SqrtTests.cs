@@ -62,4 +62,36 @@ public class SqrtTests
     {
         Assert.True(PiCalculator.Sqrt(new BigFloat(BigInteger.One, 30), 10).IsZero);
     }
+
+    /// <summary>An input may carry more decimals than the result needs: the root of 4.00 is 2, not 0.</summary>
+    [Theory]
+    [InlineData("400", 2, 0, "2")]
+    [InlineData("200000000000000000000", 20, 9, "1414213562")]
+    [InlineData("99", 2, 0, "0")]
+    [InlineData("1", 3, 1, "0")]
+    [InlineData("1", 2, 0, "0")]
+    [InlineData("1000", 5, 1, "1")]
+    public void InputsWithManyDecimalsKeepTheirRoot(string scaled, int scale, int precision, string expected)
+    {
+        Assert.Equal(BigInteger.Parse(expected),
+            PiCalculator.Sqrt(new BigFloat(BigInteger.Parse(scaled), scale), precision).ScaledValue);
+    }
+
+    [Fact]
+    public void RandomRootsAreTheFloor()
+    {
+        var random = new Random(1);
+        for (int i = 0; i < 5000; i++)
+        {
+            var bytes = new byte[random.Next(1, 30)];
+            random.NextBytes(bytes);
+            var value = new BigInteger(bytes, isUnsigned: true);
+            int scale = random.Next(0, 50), precision = random.Next(0, 30);
+            BigInteger root = PiCalculator.Sqrt(new BigFloat(value, scale), precision).ScaledValue;
+
+            // root² ≤ value · 10^(2·precision - scale) < (root + 1)²
+            BigInteger left = value * BigInteger.Pow(10, 2 * precision), unit = BigInteger.Pow(10, scale);
+            Assert.True(root * root * unit <= left && left < (root + 1) * (root + 1) * unit, $"{value} {scale} {precision}");
+        }
+    }
 }

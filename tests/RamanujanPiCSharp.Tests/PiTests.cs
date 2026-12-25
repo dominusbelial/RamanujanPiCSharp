@@ -78,4 +78,14 @@ public class PiTests
         Assert.Throws<ArgumentOutOfRangeException>(() => PiCalculator.TermsNeeded(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => PiCalculator.TermsNeeded(PiCalculator.MaxDigits + 1));
     }
+
+    /// <summary>Long enough for the parallel splitting (from about 14,480 decimals). The hash comes from Machin's
+    /// formula in Python integers, rounded half up.</summary>
+    [Fact]
+    public void ParallelSplittingMatchesIndependentDigits()
+    {
+        string pi = PiCalculator.CalculatePi(1, 20000).ToString(20000);
+        Assert.Equal("977f8d4251b4f633100b4d2dbc214b874c45353b0e3debe41046753777fd6efc",
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(pi))));
+    }
 }
